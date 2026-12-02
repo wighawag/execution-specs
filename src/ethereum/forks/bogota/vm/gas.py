@@ -1106,6 +1106,35 @@ def require_message_call_gas(
         raise OutOfGasError
 
 
+def require_state_gas(evm: "Evm", state_gas: StateGas) -> None:
+    """
+    Halt unless a strict call's child can draw `state_gas` of state gas.
+
+    Within a frame transaction the executing frame's state gas pool is
+    the only source of state gas, and its size is chosen by the signer
+    of the frame transaction, so the strict `CALL*` variants
+    ([EIP-1930]) check it against the caller's requirement. In every
+    other transaction state charges spill into `gas_left`, where the
+    execution gas requirement already covers them, so nothing is
+    checked.
+
+    Parameters
+    ----------
+    evm :
+        The current EVM.
+    state_gas :
+        The state gas the strict call requires for its child.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+
+    """
+    frame_context = evm.tx_env.frame_context
+    if frame_context is None:
+        return
+    if frame_context.state_gas_left < state_gas:
+        raise OutOfGasError
+
+
 def max_message_call_gas(gas: ExecutionGas) -> ExecutionGas:
     """
     Calculates the maximum gas that is allowed for making a message call.

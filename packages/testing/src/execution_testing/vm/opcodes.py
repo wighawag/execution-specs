@@ -5276,10 +5276,11 @@ class Opcodes(Opcode, Enum):
 
     STRICTCALL = Opcode(
         0xE0,
-        popped_stack_items=7,
+        popped_stack_items=8,
         pushed_stack_items=1,
         kwargs=[
             "gas",
+            "state_gas",
             "address",
             "value",
             "args_offset",
@@ -5299,8 +5300,8 @@ class Opcodes(Opcode, Enum):
         },
     )
     """
-    STRICTCALL(gas, address, value, args_offset, args_size, ret_offset,
-    ret_size)
+    STRICTCALL(gas, state_gas, address, value, args_offset, args_size,
+    ret_offset, ret_size)
     = success
     ----
 
@@ -5309,6 +5310,9 @@ class Opcodes(Opcode, Enum):
     CALL with strict gas semantics (EIP-1930): the calling frame halts
     unless `gas` can be forwarded in full, or when the call would abort
     before entering the callee (depth limit, insufficient balance).
+
+    `state_gas` is the state gas the callee requires. It is checked only in
+    a frame transaction (EIP-8141), against the frame's state gas pool.
 
     The `gas` argument has no default: passing `GAS` always halts.
 
@@ -5327,10 +5331,11 @@ class Opcodes(Opcode, Enum):
 
     STRICTDELEGATECALL = Opcode(
         0xE1,
-        popped_stack_items=6,
+        popped_stack_items=7,
         pushed_stack_items=1,
         kwargs=[
             "gas",
+            "state_gas",
             "address",
             "args_offset",
             "args_size",
@@ -5349,8 +5354,8 @@ class Opcodes(Opcode, Enum):
         },
     )
     """
-    STRICTDELEGATECALL(gas, address, args_offset, args_size, ret_offset,
-    ret_size)
+    STRICTDELEGATECALL(gas, state_gas, address, args_offset, args_size,
+    ret_offset, ret_size)
     = success
     ----
 
@@ -5359,6 +5364,9 @@ class Opcodes(Opcode, Enum):
     DELEGATECALL with strict gas semantics (EIP-1930): the calling frame halts
     unless `gas` can be forwarded in full, or when the call would abort
     before entering the callee (depth limit, insufficient balance).
+
+    `state_gas` is the state gas the callee requires. It is checked only in
+    a frame transaction (EIP-8141), against the frame's state gas pool.
 
     The `gas` argument has no default: passing `GAS` always halts.
 

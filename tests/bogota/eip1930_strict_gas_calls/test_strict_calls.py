@@ -15,6 +15,7 @@ from execution_testing import (
     Address,
     Alloc,
     Fork,
+    Frame,
     Op,
     StateTestFiller,
     Transaction,
@@ -302,4 +303,173 @@ def test_all_gas_request_halts(
         caller: Account(storage={RESULT_SLOT: SENTINEL}),
     }
     tx = Transaction(to=outer, sender=pre.fund_eoa())
+    state_test(pre=pre, post=post, tx=tx)
+
+
+FRAME_EXECUTION_BUDGET = 1_000_000
+
+
+@pytest.mark.parametrize(
+    "opcode_name",
+    ["STRICTCALL", "STRICTDELEGATECALL", "CALL", "DELEGATECALL"],
+)
+@pytest.mark.parametrize("shortfall", [0, 1], ids=["exact", "one_short"])
+def test_frame_state_pool_requirement(
+    state_test: StateTestFiller,
+    pre: Alloc,
+    fork: Fork,
+    opcode_name: str,
+    shortfall: int,
+) -> None:
+    """
+    Test that, in a frame transaction, a strict call whose state
+    requirement exceeds the frame's state gas pool halts the calling
+    frame, where the counterpart lets the callee run and fail on its
+    first state charge.
+    """
+    callee_code = Op.SSTORE(0, 1, original_value=0, new_value=1)
+    callee = pre.deploy_contract(code=callee_code)
+    state_requirement = callee_code.state_cost(fork)
+    opcode = strict_opcode(opcode_name)
+    strict = opcode_name.startswith("STRICT")
+    if strict:
+        call = opcode(
+            gas=REQUESTED_GAS, state_gas=state_requirement, address=callee
+        )
+    else:
+        call = opcode(gas=REQUESTED_GAS, address=callee)
+
+    # Both result slots start non-zero, so recording a result creates no
+    # state and the callee's write is the only state charge in the frame.
+    caller = pre.deploy_contract(
+        code=Op.SSTORE(RESULT_SLOT, call),
+        storage={RESULT_SLOT: SENTINEL},
+    )
+    outer = pre.deploy_contract(
+        code=Op.SSTORE(0, Op.CALL(gas=Op.GAS, address=caller)),
+        storage={0: SENTINEL},
+    )
+    # With DELEGATECALL the callee's write lands in the caller's storage.
+    written = caller if "DELEGATECALL" in opcode_name else callee
+
+    pool = state_requirement - shortfall
+    if not shortfall:
+        outer_result, caller_result, written_value = 1, 1, 1
+    elif strict:
+        # The strict caller halts: its frame is rolled back.
+        outer_result, caller_result, written_value = 0, SENTINEL, 0
+    else:
+        # The callee got its full execution gas but halted on the state
+        # charge, and the caller records a failure that is not its own.
+        outer_result, caller_result, written_value = 1, 0, 0
+
+    caller_storage = {RESULT_SLOT: caller_result}
+    post = {outer: Account(storage={0: outer_result})}
+    if written == caller:
+        caller_storage[0] = written_value
+    else:
+        post[callee] = Account(storage={0: written_value})
+    post[caller] = Account(storage=caller_storage)
+
+    tx = Transaction(
+        sender=pre.fund_eoa(),
+        frames=[
+            Frame.verify(),
+            Frame.default(
+                target=outer,
+                gas_limit=FRAME_EXECUTION_BUDGET,
+                state_gas_limit=pool,
+                pin_gas=False,
+                state_gas_used=pool if not shortfall else 0,
+            ),
+        ],
+    ).resolve_frames(fork, pin_total_gas=False)
+    state_test(pre=pre, post=post, tx=tx)
+
+
+@pytest.mark.parametrize("opcode_name", ["STRICTCALL", "STRICTDELEGATECALL"])
+def test_state_requirement_ignored_outside_frame_tx(
+    state_test: StateTestFiller,
+    pre: Alloc,
+    opcode_name: str,
+) -> None:
+    """
+    Test that the state requirement is not checked outside a frame
+    transaction, where state charges spill into the execution gas the
+    strict call already guarantees.
+    """
+    callee = pre.deploy_contract(code=Op.STOP)
+    caller = pre.deploy_contract(
+        code=Op.SSTORE(
+            RESULT_SLOT,
+            strict_opcode(opcode_name)(
+                gas=REQUESTED_GAS, state_gas=2**255, address=callee
+            ),
+        ),
+        storage={RESULT_SLOT: SENTINEL},
+    )
+    tx = Transaction(to=caller, sender=pre.fund_eoa(), gas_limit=1_000_000)
+    state_test(
+        pre=pre, post={caller: Account(storage={RESULT_SLOT: 1})}, tx=tx
+    )
+
+
+@pytest.mark.parametrize("shortfall", [0, 1], ids=["exact", "one_short"])
+def test_frame_state_requirement_after_account_creation(
+    state_test: StateTestFiller,
+    pre: Alloc,
+    fork: Fork,
+    shortfall: int,
+) -> None:
+    """
+    Test that the state requirement is checked against the frame's state
+    gas pool after the call's own account-creation charge.
+    """
+    state_requirement = 1_000
+    recipient = pre.fund_eoa(amount=0)
+    strict_call = Op.STRICTCALL(
+        gas=REQUESTED_GAS,
+        state_gas=state_requirement,
+        address=recipient,
+        value=1,
+        value_transfer=True,
+        account_new=True,
+    )
+    caller = pre.deploy_contract(
+        code=Op.SSTORE(RESULT_SLOT, strict_call),
+        storage={RESULT_SLOT: SENTINEL},
+        balance=1,
+    )
+    outer = pre.deploy_contract(
+        code=Op.SSTORE(0, Op.CALL(gas=Op.GAS, address=caller)),
+        storage={0: SENTINEL},
+    )
+    account_creation = strict_call.state_cost(fork)
+    pool = account_creation + state_requirement - shortfall
+
+    if shortfall:
+        post = {
+            outer: Account(storage={0: 0}),
+            caller: Account(storage={RESULT_SLOT: SENTINEL}, balance=1),
+            recipient: Account.NONEXISTENT,
+        }
+    else:
+        post = {
+            outer: Account(storage={0: 1}),
+            caller: Account(storage={RESULT_SLOT: 1}, balance=0),
+            recipient: Account(balance=1),
+        }
+    tx = Transaction(
+        sender=pre.fund_eoa(),
+        frames=[
+            Frame.verify(),
+            Frame.default(
+                target=outer,
+                gas_limit=FRAME_EXECUTION_BUDGET,
+                state_gas_limit=pool,
+                pin_gas=False,
+                state_gas_used=0 if shortfall else account_creation,
+            ),
+        ],
+    ).resolve_frames(fork, pin_total_gas=False)
     state_test(pre=pre, post=post, tx=tx)

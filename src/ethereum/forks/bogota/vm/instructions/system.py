@@ -51,6 +51,7 @@ from ..gas import (
     init_code_cost,
     refund_state_gas,
     require_message_call_gas,
+    require_state_gas,
     restore_child_gas,
     withhold_create_gas,
 )
@@ -515,6 +516,7 @@ def call(evm: Evm, strict: bool = False) -> None:
     """
     # STACK
     gas = ExecutionGas(Uint(pop(evm.stack)))
+    state_gas = StateGas(Uint(pop(evm.stack))) if strict else StateGas(Uint(0))
     to = to_address_masked(pop(evm.stack))
     value = pop(evm.stack)
     memory_input_start_position = pop(evm.stack)
@@ -596,6 +598,7 @@ def call(evm: Evm, strict: bool = False) -> None:
             memory_cost=GasCosts.ZERO,
             extra_gas=GasCosts.ZERO,
         )
+        require_state_gas(evm, state_gas)
     message_call_gas = calculate_message_call_gas(
         value,
         gas,
@@ -837,6 +840,7 @@ def delegatecall(evm: Evm, strict: bool = False) -> None:
     """
     # STACK
     gas = ExecutionGas(Uint(pop(evm.stack)))
+    state_gas = StateGas(Uint(pop(evm.stack))) if strict else StateGas(Uint(0))
     code_address = to_address_masked(pop(evm.stack))
     memory_input_start_position = pop(evm.stack)
     memory_input_size = pop(evm.stack)
@@ -895,6 +899,7 @@ def delegatecall(evm: Evm, strict: bool = False) -> None:
         require_message_call_gas(
             gas, evm.gas_meter.gas_left, extend_memory.cost, extra_gas
         )
+        require_state_gas(evm, state_gas)
     message_call_gas = calculate_message_call_gas(
         U256(0),
         gas,
@@ -1043,9 +1048,11 @@ def strict_call(evm: Evm) -> None:
     """
     Message-call into an account, requiring the requested gas.
 
-    Behaves as `CALL`, except that the calling frame halts when the
-    requested gas cannot be forwarded in full, or when the call would
-    abort before entering the child ([EIP-1930]).
+    Behaves as `CALL`, except that it takes a state gas requirement
+    after the gas argument, and that the calling frame halts when the
+    requested gas cannot be forwarded in full, when a frame
+    transaction's state gas pool cannot cover the requirement, or when
+    the call would abort before entering the child ([EIP-1930]).
 
     Parameters
     ----------
@@ -1062,8 +1069,8 @@ def strict_delegatecall(evm: Evm) -> None:
     """
     Delegate-call into an account, requiring the requested gas.
 
-    Behaves as `DELEGATECALL`, with the strict gas rule of `STRICTCALL`
-    ([EIP-1930]).
+    Behaves as `DELEGATECALL`, with the state gas requirement and the
+    strict gas rule of `STRICTCALL` ([EIP-1930]).
 
     Parameters
     ----------
@@ -1081,7 +1088,8 @@ def strict_staticcall(evm: Evm) -> None:
     Static-call into an account, requiring the requested gas.
 
     Behaves as `STATICCALL`, with the strict gas rule of `STRICTCALL`
-    ([EIP-1930]).
+    ([EIP-1930]). It takes no state gas requirement: a static callee
+    cannot create state.
 
     Parameters
     ----------
