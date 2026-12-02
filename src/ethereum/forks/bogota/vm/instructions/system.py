@@ -50,6 +50,7 @@ from ..gas import (
     drain_state_gas_reservoir,
     init_code_cost,
     refund_state_gas,
+    require_message_call_gas,
     restore_child_gas,
     withhold_create_gas,
 )
@@ -375,6 +376,14 @@ class GenericCall:
     True when the calling account cannot cover `value`; the call then
     aborts in preflight without spawning the child frame.
     """
+    strict: bool = False
+    """
+    True for the strict variants ([EIP-1930]), which halt the calling
+    frame instead of aborting in preflight, so that a failed strict call
+    always means the child ran with its full grant.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+    """
 
 
 def generic_call(evm: Evm, params: GenericCall) -> None:
@@ -397,6 +406,8 @@ def generic_call(evm: Evm, params: GenericCall) -> None:
     # untouched and any account-creation charge refills — to the
     # meter's reservoir, or to the executing frame that just paid it.
     if evm.depth + Uint(1) > STACK_DEPTH_LIMIT or params.insufficient_balance:
+        if params.strict:
+            raise OutOfGasError
         restore_child_gas(evm.gas_meter, params.gas)
         if params.new_account_charged:
             refund_state_gas(evm, StateGasCosts.NEW_ACCOUNT)
@@ -488,7 +499,7 @@ def generic_call(evm: Evm, params: GenericCall) -> None:
     )
 
 
-def call(evm: Evm) -> None:
+def call(evm: Evm, strict: bool = False) -> None:
     """
     Message-call into an account.
 
@@ -496,6 +507,10 @@ def call(evm: Evm) -> None:
     ----------
     evm :
         The current EVM frame.
+    strict :
+        Whether the requested gas is a requirement ([EIP-1930]).
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
 
     """
     # STACK
@@ -574,6 +589,13 @@ def call(evm: Evm) -> None:
     # Computed after every charge above, so any state-gas spill has
     # already thinned `gas_left`. The state dimension is handed down
     # in `generic_call`.
+    if strict:
+        require_message_call_gas(
+            gas,
+            evm.gas_meter.gas_left,
+            memory_cost=GasCosts.ZERO,
+            extra_gas=GasCosts.ZERO,
+        )
     message_call_gas = calculate_message_call_gas(
         value,
         gas,
@@ -605,6 +627,7 @@ def call(evm: Evm) -> None:
             disable_precompiles=is_delegated,
             new_account_charged=new_account_charged,
             insufficient_balance=sender_balance < value,
+            strict=strict,
         ),
     )
 
@@ -798,7 +821,7 @@ def selfdestruct(evm: Evm) -> None:
     pass
 
 
-def delegatecall(evm: Evm) -> None:
+def delegatecall(evm: Evm, strict: bool = False) -> None:
     """
     Message-call into an account.
 
@@ -806,6 +829,10 @@ def delegatecall(evm: Evm) -> None:
     ----------
     evm :
         The current EVM frame.
+    strict :
+        Whether the requested gas is a requirement ([EIP-1930]).
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
 
     """
     # STACK
@@ -864,6 +891,10 @@ def delegatecall(evm: Evm) -> None:
     # Charge the call's cost and withhold the child's execution gas
     # share in one step. The state dimension is handed down in
     # `generic_call`.
+    if strict:
+        require_message_call_gas(
+            gas, evm.gas_meter.gas_left, extend_memory.cost, extra_gas
+        )
     message_call_gas = calculate_message_call_gas(
         U256(0),
         gas,
@@ -891,6 +922,7 @@ def delegatecall(evm: Evm) -> None:
             memory_output_size=memory_output_size,
             code=code,
             disable_precompiles=is_delegated,
+            strict=strict,
         ),
     )
 
@@ -898,7 +930,7 @@ def delegatecall(evm: Evm) -> None:
     evm.pc += Uint(1)
 
 
-def staticcall(evm: Evm) -> None:
+def staticcall(evm: Evm, strict: bool = False) -> None:
     """
     Message-call into an account.
 
@@ -906,6 +938,10 @@ def staticcall(evm: Evm) -> None:
     ----------
     evm :
         The current EVM frame.
+    strict :
+        Whether the requested gas is a requirement ([EIP-1930]).
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
 
     """
     # STACK
@@ -964,6 +1000,10 @@ def staticcall(evm: Evm) -> None:
     # Charge the call's cost and withhold the child's execution gas
     # share in one step. The state dimension is handed down in
     # `generic_call`.
+    if strict:
+        require_message_call_gas(
+            gas, evm.gas_meter.gas_left, extend_memory.cost, extra_gas
+        )
     message_call_gas = calculate_message_call_gas(
         U256(0),
         gas,
@@ -991,11 +1031,67 @@ def staticcall(evm: Evm) -> None:
             memory_output_size=memory_output_size,
             code=code,
             disable_precompiles=is_delegated,
+            strict=strict,
         ),
     )
 
     # PROGRAM COUNTER
     evm.pc += Uint(1)
+
+
+def strict_call(evm: Evm) -> None:
+    """
+    Message-call into an account, requiring the requested gas.
+
+    Behaves as `CALL`, except that the calling frame halts when the
+    requested gas cannot be forwarded in full, or when the call would
+    abort before entering the child ([EIP-1930]).
+
+    Parameters
+    ----------
+    evm :
+        The current EVM frame.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+
+    """
+    call(evm, strict=True)
+
+
+def strict_delegatecall(evm: Evm) -> None:
+    """
+    Delegate-call into an account, requiring the requested gas.
+
+    Behaves as `DELEGATECALL`, with the strict gas rule of `STRICTCALL`
+    ([EIP-1930]).
+
+    Parameters
+    ----------
+    evm :
+        The current EVM frame.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+
+    """
+    delegatecall(evm, strict=True)
+
+
+def strict_staticcall(evm: Evm) -> None:
+    """
+    Static-call into an account, requiring the requested gas.
+
+    Behaves as `STATICCALL`, with the strict gas rule of `STRICTCALL`
+    ([EIP-1930]).
+
+    Parameters
+    ----------
+    evm :
+        The current EVM frame.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+
+    """
+    staticcall(evm, strict=True)
 
 
 def revert(evm: Evm) -> None:

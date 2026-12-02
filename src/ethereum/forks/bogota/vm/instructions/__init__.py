@@ -191,6 +191,9 @@ class Ops(enum.Enum):
     SWAP16 = 0x9F
 
     # EIP-8024: Stack access instructions
+    STRICTCALL = 0xE0
+    STRICTDELEGATECALL = 0xE1
+    STRICTSTATICCALL = 0xE2
     DUPN = 0xE6
     SWAPN = 0xE7
     EXCHANGE = 0xE8
@@ -389,6 +392,9 @@ op_implementation: Dict[Ops, Callable] = {
     Ops.DELEGATECALL: system_instructions.delegatecall,
     Ops.SELFDESTRUCT: system_instructions.selfdestruct,
     Ops.STATICCALL: system_instructions.staticcall,
+    Ops.STRICTCALL: system_instructions.strict_call,
+    Ops.STRICTDELEGATECALL: system_instructions.strict_delegatecall,
+    Ops.STRICTSTATICCALL: system_instructions.strict_staticcall,
     Ops.REVERT: system_instructions.revert,
     Ops.CREATE2: system_instructions.create2,
 }

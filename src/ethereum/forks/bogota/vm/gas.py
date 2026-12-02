@@ -1069,6 +1069,43 @@ def calculate_message_call_gas(
     return MessageCallGas(gas + extra_gas, gas + call_stipend)
 
 
+def require_message_call_gas(
+    gas: ExecutionGas,
+    gas_left: ExecutionGas,
+    memory_cost: ExecutionGas,
+    extra_gas: ExecutionGas,
+) -> None:
+    """
+    Halt unless a strict call can forward all of `gas` to its child.
+
+    The strict `CALL*` variants ([EIP-1930]) treat the requested gas as
+    a requirement rather than a cap. The check uses the gas left after
+    every charge the call makes before the child's grant: `memory_cost`
+    and `extra_gas` are the charges not yet deducted from `gas_left`.
+    When `gas_left` cannot cover them, the charge itself runs out of
+    gas, so nothing is checked here.
+
+    Parameters
+    ----------
+    gas :
+        The execution gas the strict call requires for its child.
+    gas_left :
+        The amount of gas left in the current frame.
+    memory_cost :
+        The memory expansion cost not yet deducted from `gas_left`.
+    extra_gas :
+        The call's own execution charge not yet deducted from
+        `gas_left`.
+
+    [EIP-1930]: https://eips.ethereum.org/EIPS/eip-1930
+
+    """
+    if gas_left < extra_gas + memory_cost:
+        return
+    if gas > max_message_call_gas(gas_left - memory_cost - extra_gas):
+        raise OutOfGasError
+
+
 def max_message_call_gas(gas: ExecutionGas) -> ExecutionGas:
     """
     Calculates the maximum gas that is allowed for making a message call.

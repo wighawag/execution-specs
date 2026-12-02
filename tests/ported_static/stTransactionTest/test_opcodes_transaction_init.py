@@ -316,6 +316,24 @@ CASES: dict[Opcodes, Case] = {
         ),
         CALL_SUCCEEDED,
     ),
+    Op.STRICTCALL: Case(
+        lambda t: Op.STRICTCALL(
+            address=t.returner, gas=RETURNER_CODE.gas_cost(t.fork)
+        ),
+        CALL_SUCCEEDED,
+    ),
+    Op.STRICTDELEGATECALL: Case(
+        lambda t: Op.STRICTDELEGATECALL(
+            address=t.returner, gas=RETURNER_CODE.gas_cost(t.fork)
+        ),
+        CALL_SUCCEEDED,
+    ),
+    Op.STRICTSTATICCALL: Case(
+        lambda t: Op.STRICTSTATICCALL(
+            address=t.returner, gas=RETURNER_CODE.gas_cost(t.fork)
+        ),
+        CALL_SUCCEEDED,
+    ),
     # --- Hashing a word we planted.
     Op.SHA3: Case(
         Op.SHA3(offset=0x1C0, size=WORD),

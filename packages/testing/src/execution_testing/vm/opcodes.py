@@ -5274,6 +5274,155 @@ class Opcodes(Opcode, Enum):
     Source: [evm.codes/#A4](https://www.evm.codes/#A4)
     """
 
+    STRICTCALL = Opcode(
+        0xE0,
+        popped_stack_items=7,
+        pushed_stack_items=1,
+        kwargs=[
+            "gas",
+            "address",
+            "value",
+            "args_offset",
+            "args_size",
+            "ret_offset",
+            "ret_size",
+        ],
+        metadata={
+            "address_warm": False,
+            "value_transfer": False,
+            "account_new": False,
+            "new_memory_size": 0,
+            "old_memory_size": 0,
+            "delegated_address": False,
+            "delegated_address_warm": False,
+            "inner_call_cost": 0,
+        },
+    )
+    """
+    STRICTCALL(gas, address, value, args_offset, args_size, ret_offset,
+    ret_size)
+    = success
+    ----
+
+    Description
+    ----
+    CALL with strict gas semantics (EIP-1930): the calling frame halts
+    unless `gas` can be forwarded in full, or when the call would abort
+    before entering the callee (depth limit, insufficient balance).
+
+    The `gas` argument has no default: passing `GAS` always halts.
+
+    Fork
+    ----
+    EIP-1930
+
+    Gas
+    ----
+    Same as CALL.
+
+    Metadata
+    ----
+    Same as CALL.
+    """
+
+    STRICTDELEGATECALL = Opcode(
+        0xE1,
+        popped_stack_items=6,
+        pushed_stack_items=1,
+        kwargs=[
+            "gas",
+            "address",
+            "args_offset",
+            "args_size",
+            "ret_offset",
+            "ret_size",
+        ],
+        metadata={
+            "address_warm": False,
+            "value_transfer": False,
+            "account_new": False,
+            "new_memory_size": 0,
+            "old_memory_size": 0,
+            "delegated_address": False,
+            "delegated_address_warm": False,
+            "inner_call_cost": 0,
+        },
+    )
+    """
+    STRICTDELEGATECALL(gas, address, args_offset, args_size, ret_offset,
+    ret_size)
+    = success
+    ----
+
+    Description
+    ----
+    DELEGATECALL with strict gas semantics (EIP-1930): the calling frame halts
+    unless `gas` can be forwarded in full, or when the call would abort
+    before entering the callee (depth limit, insufficient balance).
+
+    The `gas` argument has no default: passing `GAS` always halts.
+
+    Fork
+    ----
+    EIP-1930
+
+    Gas
+    ----
+    Same as DELEGATECALL.
+
+    Metadata
+    ----
+    Same as DELEGATECALL.
+    """
+
+    STRICTSTATICCALL = Opcode(
+        0xE2,
+        popped_stack_items=6,
+        pushed_stack_items=1,
+        kwargs=[
+            "gas",
+            "address",
+            "args_offset",
+            "args_size",
+            "ret_offset",
+            "ret_size",
+        ],
+        metadata={
+            "address_warm": False,
+            "new_memory_size": 0,
+            "old_memory_size": 0,
+            "delegated_address": False,
+            "delegated_address_warm": False,
+            "inner_call_cost": 0,
+        },
+    )
+    """
+    STRICTSTATICCALL(gas, address, args_offset, args_size, ret_offset,
+    ret_size)
+    = success
+    ----
+
+    Description
+    ----
+    STATICCALL with strict gas semantics (EIP-1930): the calling frame halts
+    unless `gas` can be forwarded in full, or when the call would abort
+    before entering the callee (depth limit, insufficient balance).
+
+    The `gas` argument has no default: passing `GAS` always halts.
+
+    Fork
+    ----
+    EIP-1930
+
+    Gas
+    ----
+    Same as STATICCALL.
+
+    Metadata
+    ----
+    Same as STATICCALL.
+    """
+
     DUPN = Opcode(
         0xE6,
         pushed_stack_items=1,
